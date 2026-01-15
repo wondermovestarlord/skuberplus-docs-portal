@@ -1,0 +1,74 @@
+# =============================================================================
+# Docs Portal - Docker Compose
+# =============================================================================
+# 실행: docker compose up -d
+# 로그: docker compose logs -f
+# 중지: docker compose down
+# =============================================================================
+
+services:
+  app:
+    image: docs-portal:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: docs-portal
+    ports:
+      - "${PORT:-3000}:3000"
+    volumes:
+      # SQLite 데이터베이스 영속화
+      - ./data:/app/data
+      # 업로드 파일 영속화
+      - ./data/uploads:/app/public/uploads
+    env_file:
+      - .env
+    environment:
+      # 테스트용 localhost IP 추가 (Docker 내부망 포함)
+      - ADMIN_ALLOWED_IPS=192.168.0.0/24,192.168.254.0/24,218.145.144.239/32,127.0.0.1,::1,172.16.0.0/12
+    restart: unless-stopped
+
+    # 헬스체크 (IPv4 명시)
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/api/products"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+    # 리소스 제한 (선택사항)
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+        reservations:
+          memory: 256M
+
+# =============================================================================
+# 사용법
+# =============================================================================
+#
+# 1. 환경변수 설정
+#    .env 파일을 수정하여 설정값을 변경
+#
+# 2. 이미지 빌드
+#    docker compose build
+#
+# 3. 컨테이너 실행
+#    docker compose up -d
+#
+# 4. 로그 확인
+#    docker compose logs -f app
+#
+# 5. 컨테이너 쉘 접속
+#    docker compose exec app sh
+#
+# 6. 컨테이너 재시작
+#    docker compose restart app
+#
+# 7. 컨테이너 중지 및 삭제
+#    docker compose down
+#
+# 8. 볼륨 포함 삭제 (데이터 초기화)
+#    docker compose down -v && rm -rf ./data
+#
+# =============================================================================

@@ -1,0 +1,173 @@
+// Prisma Schema for Docs Portal
+// @see 04-erd.md for detailed entity documentation
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// ============================================================================
+// TASK-006: Product 모델 - 3개 솔루션 구분 최상위 엔티티
+// ============================================================================
+
+/// 제품(솔루션) 테이블
+/// Skuber+ Client, 옵저버빌리티, 옵티마이즈 3개 제품 관리
+model Product {
+  id          String   @id @default(cuid())
+  name        String   // 제품명 (예: "Skuber+ Client")
+  slug        String   @unique // URL 슬러그 (예: "skuber-client")
+  description String?  // 제품 설명
+  icon        String?  // 아이콘 (이모지 또는 URL)
+  order       Int      @default(0) // 표시 순서
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  documents Document[]
+
+  @@index([slug])
+  @@index([order])
+}
+
+// ============================================================================
+// TASK-007: Document 모델 - 트리 구조 문서
+// ============================================================================
+
+/// 문서 테이블
+/// 자기 참조(self-reference)로 계층적 트리 구조 구현
+/// 섹션(section) 기반 그룹핑 지원 (CAST AI 스타일)
+model Document {
+  id          String   @id @default(cuid())
+  title       String   // 문서 제목
+  content     String   @default("") // Markdown 본문
+  slug        String   @unique // URL 슬러그 (제품+경로 조합)
+  section     String?  // 섹션 라벨 (예: "GETTING STARTED", "API REFERENCE")
+  sectionOrder Int     @default(0) // 섹션 표시 순서
+  order       Int      @default(0) // 동일 부모 내 정렬 순서
+  isFolder    Boolean  @default(false) // 폴더 여부 (true면 컨테이너)
+  isPublished Boolean  @default(true) // 발행 여부 (false면 초안)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Foreign Keys
+  parentId  String? // 부모 문서 ID (루트면 NULL)
+  productId String // 소속 제품 ID
+  createdBy String // 작성자 ID
+  updatedBy String // 최종 수정자 ID
+
+  // Relations
+  parent   Document?  @relation("DocumentTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children Document[] @relation("DocumentTree")
+  product  Product    @relation(fields: [productId], references: [id], onDelete: Restrict)
+  creator  User       @relation("CreatedDocuments", fields: [createdBy], references: [id])
+  updater  User       @relation("UpdatedDocuments", fields: [updatedBy], references: [id])
+  versions DocumentVersion[]
+
+  @@index([slug])
+  @@index([productId])
+  @@index([parentId])
+  @@index([productId, parentId, order])
+  @@index([productId, section, sectionOrder])
+}
+
+// ============================================================================
+// TASK-009: DocumentVersion 모델 - 버전 히스토리
+// ============================================================================
+
+/// 문서 버전 테이블
+/// 문서 변경 이력 저장, 롤백 지원
+model DocumentVersion {
+  id         String   @id @default(cuid())
+  content    String   // 해당 버전의 본문 스냅샷
+  title      String   // 해당 버전의 제목 스냅샷
+  version    Int      // 버전 번호 (1, 2, 3...)
+  changeNote String?  // 변경 사유
+  createdAt  DateTime @default(now())
+
+  // Foreign Keys
+  documentId String // 문서 ID
+  updatedBy  String // 수정자 ID
+
+  // Relations
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  updater  User     @relation("VersionUpdates", fields: [updatedBy], references: [id])
+
+  @@index([documentId])
+  @@index([documentId, version(sort: Desc)])
+}
+
+// ============================================================================
+// TASK-008: User/Session/Account 모델 - NextAuth 호환
+// ============================================================================
+
+/// 사용자 역할 enum
+enum Role {
+  ADMIN  // 관리자 (모든 권한)
+  EDITOR // 편집자 (문서 CRUD)
+  VIEWER // 뷰어 (읽기만)
+}
+
+/// 사용자 테이블
+/// NextAuth v5 호환 구조
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  password      String? // 해시된 비밀번호 (Credentials Provider용)
+  role          Role      @default(EDITOR)
+  emailVerified DateTime?
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  accounts         Account[]
+  sessions         Session[]
+  createdDocuments Document[]        @relation("CreatedDocuments")
+  updatedDocuments Document[]        @relation("UpdatedDocuments")
+  versionUpdates   DocumentVersion[] @relation("VersionUpdates")
+
+  @@index([email])
+}
+
+/// 세션 테이블 (NextAuth)
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  expires      DateTime
+
+  // Foreign Keys
+  userId String
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// OAuth 계정 테이블 (NextAuth)
+model Account {
+  id                String  @id @default(cuid())
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  // Foreign Keys
+  userId String
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
